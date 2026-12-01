@@ -206,7 +206,24 @@
     }
     const matches = Array.from(byKey.values()).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
     for (const m of matches) m.key = matchKey(m);
-    return { season, matches, table: parseTable(doc, team) };
+    return { season, matches, table: parseTable(doc, team), referees: parseReferees(doc) };
+  }
+
+  /* Rozpis pískání (table.referees-table): zápasy jiných týmů, které má tým odpískat */
+  function parseReferees(doc) {
+    const table = doc.querySelector("table.referees-table");
+    const out = [];
+    if (!table) return out;
+    for (const tr of ownRows(table)) {
+      const c = ownCells(tr);
+      if (c.length < 4 || c[0].tagName === "TH") continue;
+      const date = parseDate(c[0].textContent);
+      const teams = teamLinks(c[3]);
+      if (!date || teams.length < 2) continue;
+      const code = clean(c[3].textContent).match(/\(([A-Z]{1,3}\d{1,2}[A-Z]?)\)\s*$/);
+      out.push({ date, time: parseTime(c[1].textContent), venue: clean(c[2].textContent).toUpperCase() || null, home: teams[0], away: teams[1], league: code ? code[1] : null });
+    }
+    return out.sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
   }
 
   /* Seznam hřišť z psmf.cz/hriste/: kód → název, adresa (první řádek) a GPS z odkazu na Mapy.cz */
@@ -241,7 +258,7 @@
       .sort((a, b) => b.season.sortKey - a.season.sortKey);
   }
 
-  const api = { clean, parseDate, parseScore, parseTime, seasonFromUrl, parseLineup, parseGoals, parseCards, parseTeamPage, findTeamLinks, parseVenues };
+  const api = { clean, parseDate, parseScore, parseTime, seasonFromUrl, parseLineup, parseGoals, parseCards, parseTeamPage, findTeamLinks, parseVenues, parseReferees };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PSMF = api;
 })(typeof self !== "undefined" ? self : this);
