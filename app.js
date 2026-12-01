@@ -371,6 +371,64 @@ function upcomingItem(m, X) {
       h("a", { class: "small", href: "#dochazka/" + m.id, text: roundLabel(m) + " · jde " + c.going + " z " + (c.total + c.subs) + " · " + relDays(m) })),
     h("div", { style: "width:100%;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap" }, calButton(m, false), me ? tri(m, me, false) : null));
 }
+/* ---------- rozpis pískání (z PSMF, ukládá automat k sezóně) ---------- */
+const LEAGUE_WORD = { HL: "Hanspaulka", VL: "Veteráni" };
+function leagueLabel(code) {
+  const m = String(code || "").match(/^([A-Z]+)(\d.*)$/);
+  return m && LEAGUE_WORD[m[1]] ? LEAGUE_WORD[m[1]] + " " + m[2] : (code || "");
+}
+function refereeDays() {
+  const label = new Map(D.seasons.map(x => [x.id, x.label]));
+  const all = [];
+  for (const x of D.seasons) for (const r of (x.referees || [])) all.push(Object.assign({ season: x.id }, r));
+  const byDay = new Map();
+  for (const r of all.sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))) {
+    const k = r.date + "|" + (r.venue || "");
+    if (!byDay.has(k)) byDay.set(k, { date: r.date, time: r.time, venue: r.venue, season: r.season, seasonLabel: label.get(r.season) || "", games: [] });
+    byDay.get(k).games.push(r);
+  }
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Array.from(byDay.values());
+  return { upcoming: days.filter(d => dt(d) >= today), past: days.filter(d => dt(d) < today).reverse() };
+}
+function refereeItem(d, past) {
+  const v = venueOf(d);
+  return h("div", { class: "item referee" + (past ? " is-past" : "") },
+    h("div", { class: "date" }, h("b", { text: fmtDate(d) }), h("span", { text: d.venue || "" })),
+    h("div", { class: "grow" },
+      d.games.map(g => h("div", { class: "ref-game" },
+        h("span", { class: "ref-time num", text: g.time || "" }),
+        h("span", { class: "teams-line", text: g.home + " – " + g.away }),
+        g.league ? h("span", { class: "small ref-league", text: leagueLabel(g.league) }) : null)),
+      h("div", { class: "small ref-where", text: (v ? v.address : "") + (past ? "" : (v ? " · " : "") + relDays(d)) })));
+}
+/* Na kartě Zápasy: jen pískání, které nás teprve čeká */
+function refereeHome() {
+  const { upcoming } = refereeDays();
+  if (!upcoming.length) return null;
+  return [h("h2", { class: "section-title", text: "Pískání" }),
+    h("div", { class: "list" }, upcoming.map(d => refereeItem(d, false))),
+    h("p", { style: "margin:8px 2px 0" }, h("a", { class: "small", href: "#piskani", text: "Celý rozpis pískání →" }))];
+}
+/* Záložka Pískání: nadcházející i odpískané termíny */
+function viewReferees() {
+  const { upcoming, past } = refereeDays();
+  if (!upcoming.length && !past.length) return [h("div", { class: "card" }, h("h3", { text: "Rozpis pískání zatím není" }),
+    h("p", { text: "Jakmile PSMF zveřejní, které zápasy pískáme, objeví se tady." }))];
+  const out = [h("h2", { class: "section-title", text: "Pískáme" })];
+  if (upcoming.length) out.push(h("div", { class: "list" }, upcoming.map(d => refereeItem(d, false))));
+  else out.push(h("p", { class: "hint", text: "Další pískání zatím v rozpisu není. Jakmile ho PSMF zveřejní, objeví se tady." }));
+  if (past.length) {
+    out.push(h("h2", { class: "section-title", text: "Odpískáno" }));
+    const seasons = Array.from(new Set(past.map(d => d.season)));
+    for (const sid of seasons) {
+      const list = past.filter(d => d.season === sid);
+      if (seasons.length > 1) out.push(h("p", { class: "ref-season", text: list[0].seasonLabel }));
+      out.push(h("div", { class: "list" }, list.map(d => refereeItem(d, true))));
+    }
+  }
+  return out;
+}
 function pushCard() {
   if (UI.pushOn || store.mode === "demo") return null;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -433,6 +491,7 @@ function viewHome(X) {
   if (X.upcoming.length > 1) out.push(h("h2", { class: "section-title", text: "Další zápasy" }), h("div", { class: "list" }, X.upcoming.slice(1).map(m => upcomingItem(m, X))));
   const last = X.matches.filter(m => scoreOf(m)).pop();
   if (last) out.push(h("h2", { class: "section-title", text: "Poslední výsledek" }), h("div", { class: "list" }, matchDetails(last, X)));
+  const ref = refereeHome(); if (ref) out.push(...ref);
   return out;
 }
 
@@ -689,7 +748,7 @@ function route() {
   const raw = decodeURIComponent((location.hash || "").replace(/^#/, ""));
   const [name, arg] = raw.split("/");
   if (name === "zapas") return { name: "dochazka", arg };
-  if (["dochazka", "vysledky", "hraci", "nastaveni", "zapasy"].includes(name)) return { name, arg };
+  if (["dochazka", "vysledky", "hraci", "piskani", "nastaveni", "zapasy"].includes(name)) return { name, arg };
   return { name: "zapasy" };
 }
 function render() {
@@ -713,6 +772,7 @@ function render() {
   if (r.name === "dochazka") content = viewAttendance(X, r.arg);
   else if (r.name === "vysledky") content = viewResults(X, r.arg);
   else if (r.name === "hraci") content = viewPlayers(X);
+  else if (r.name === "piskani") content = viewReferees();
   else if (r.name === "nastaveni") content = viewSettings(X);
   else content = viewHome(X);
   main.replaceChildren(...[].concat(content).flat(Infinity).filter(x => x instanceof Node));
