@@ -124,7 +124,7 @@ async function writeSeason(db, meta, parsed) {
   batch.set(db.doc("seasons/" + sid), stripUndefined({
     id: sid, label: parsed.season.label, year: parsed.season.year, half: parsed.season.half, level: parsed.season.level,
     group: parsed.season.group, sortKey: parsed.season.sortKey, url: BASE + meta.url,
-    table: parsed.table, us, finalPlace: meta.finalPlace || null,
+    table: parsed.table, us, finalPlace: meta.finalPlace || null, referees: parsed.referees || [],
     imported: true, hasUpcoming: parsed.matches.some(m => !m.score), updatedAt: new Date().toISOString()
   }), { merge: true });
   await batch.commit();
